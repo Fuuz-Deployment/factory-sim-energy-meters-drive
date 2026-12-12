@@ -109,7 +109,7 @@ Drive scenarios:
 node src/main.mjs                                          # Link150 preset; UI :8080, Modbus :502
 $env:PRESET="abb-acs880-fena21"; node src/main.mjs         # the drive
 npm test                                                   # 20 tests with modbus-serial and raw frames
-docker compose -f apps/modbus-energy/docker-compose.yml up -d --build      # from sims/ (or the root compose)
+docker compose up -d --build            # from source, on the plant-floor network
 ```
 
 ## Reading it from Fuuz
