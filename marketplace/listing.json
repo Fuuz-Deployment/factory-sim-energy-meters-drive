@@ -30,7 +30,16 @@
         "body": "Factory Sim Energy (Meters + Drive) Package adds the devices, data flows and Energy Dashboard, already pointed at this simulator."
       }
     ],
-    "screenshots": []
+    "screenshots": [
+      {
+        "file": "images/photo-1.jpg",
+        "caption": "Reference photo: a switchboard with breakers and selector switches. Photo: Dean Brierley on Unsplash."
+      },
+      {
+        "file": "images/photo-2.jpg",
+        "caption": "Reference photo: an electric motor driving plant equipment. Photo: Mika Baumeister on Unsplash."
+      }
+    ]
   },
   "pricing": {
     "model": "free",
