@@ -44,7 +44,7 @@ export const meta = {
     { key: 'fc43', label: 'FC43 device identification', type: 'bool' }
   ],
   endpoints: () => [{ label: 'Modbus TCP', url: `tcp://${ADVERTISE}:${env.ADVERTISE_PORT || PROTOCOL_PORT}` }],
-  notes: 'Units (meters / drives) are edited in Protocol settings → Edit as JSON (settings.units: unit, name, wordOrder, unmapped, present, identity). Set a unit present: false to unplug it from the RS-485 bus (exception 0B).'
+  notes: 'Units (meters / drives) are edited in Protocol settings → Edit as JSON (settings.units: unit, name, wordOrder, unmapped, partialWrite, present, identity). Set a unit present: false to unplug it from the RS-485 bus (exception 0B).'
 };
 
 export function validateSettings(s) {
@@ -65,6 +65,7 @@ export function validateSettings(s) {
       seen.add(+u.unit);
       if (u.wordOrder !== undefined && !['highFirst', 'lowFirst'].includes(u.wordOrder)) { errs.push(`units[${i}].wordOrder must be highFirst or lowFirst`); }
       if (u.unmapped !== undefined && !['zero', 'ffff', 'exception'].includes(u.unmapped)) { errs.push(`units[${i}].unmapped must be zero, ffff or exception`); }
+      if (u.partialWrite !== undefined && !['merge', 'exception'].includes(u.partialWrite)) { errs.push(`units[${i}].partialWrite must be merge or exception`); }
     }
   }
   return errs;
