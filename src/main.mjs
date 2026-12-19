@@ -5,6 +5,7 @@
  *
  * Environment (besides the core's UI_PORT, PRESET, STATE_FILE, DEVICE_NAME, SEED, TIME_FACTOR):
  *   PROTOCOL_PORT   Modbus TCP port (default 502)      ADVERTISE_HOST / ADVERTISE_PORT   shown on the Device page
+ * main(overrides) takes overrides.env instead of process.env; src/launch.mjs runs several devices in one process.
  */
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -13,9 +14,8 @@ import { startServer } from './server/index.mjs';
 import { validateAddress, TABLES, NA } from './map.mjs';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const env = process.env;
-const PROTOCOL_PORT = +(env.PROTOCOL_PORT || 502);
-const ADVERTISE = env.ADVERTISE_HOST || 'localhost';
+/* the Device page endpoint, from one instance's environment (src/launch.mjs runs several in one process) */
+const endpointsFor = env => () => [{ label: 'Modbus TCP', url: `tcp://${env.ADVERTISE_HOST || 'localhost'}:${env.ADVERTISE_PORT || env.PROTOCOL_PORT || 502}` }];
 
 export const meta = {
   addressFields: [
@@ -43,7 +43,7 @@ export const meta = {
     { key: 'idleTimeoutS', label: 'Idle timeout (s, 0 = none)', type: 'number' },
     { key: 'fc43', label: 'FC43 device identification', type: 'bool' }
   ],
-  endpoints: () => [{ label: 'Modbus TCP', url: `tcp://${ADVERTISE}:${env.ADVERTISE_PORT || PROTOCOL_PORT}` }],
+  endpoints: endpointsFor(process.env),
   notes: 'Units (meters / drives) are edited in Protocol settings → Edit as JSON (settings.units: unit, name, wordOrder, unmapped, partialWrite, present, identity). Set a unit present: false to unplug it from the RS-485 bus (exception 0B).'
 };
 
@@ -72,16 +72,17 @@ export function validateSettings(s) {
 }
 
 export async function main(overrides = {}) {
+  const env = overrides.env || process.env;
   const ctx = await startSim({
     app: { id: 'modbus-energy', title: 'Modbus energy simulator', protocol: 'Modbus TCP', version: pkg.version },
     appDir: new URL('..', import.meta.url),
     defaultPreset: 'schneider-link150-pm5560',
     validateAddress,
     validateSettings,
-    meta,
+    meta: { ...meta, endpoints: endpointsFor(env) },
     ...overrides
   });
-  const server = await startServer(ctx.sim, { port: overrides.protocolPort ?? PROTOCOL_PORT, host: overrides.protocolHost });
+  const server = await startServer(ctx.sim, { port: overrides.protocolPort ?? +(env.PROTOCOL_PORT || 502), host: overrides.protocolHost });
   return { ...ctx, server };
 }
 

@@ -5,9 +5,9 @@ encodings) and `tools/make-presets.mjs` (the two presets). Hand checks are in [A
 
 ## 1. Transport and ports
 
-- Modbus TCP server on `PROTOCOL_PORT` (default 502); config UI and API on `UI_PORT` (default 8080). In the plant
-  compose, `energy-msb1` is `172.30.0.65:502` (host 5565, UI 7065) and `drive-l3-filler` is `172.30.0.66:502`
-  (host 5566, UI 7066).
+- Modbus TCP server on `PROTOCOL_PORT` (default 502); config UI and API on `UI_PORT` (default 8080). In the fuuz-sim
+  app, the meters (`msb1`) are on 5565 (UI 7065) and the drive (`drive`) on 5566 (UI 7066); the Fuuz gateway, in
+  Docker, reaches them at `host.docker.internal`.
 - MBAP framing: the reply copies the transaction id and unit id; protocol id is 0. A frame with a protocol id other
   than 0, or an MBAP length under 2 or over 254, closes the connection without a reply.
 - Requests on one connection are answered in order, so pipelined requests are fine.
