@@ -18,6 +18,8 @@
 import { encode, decode, wordsOf } from './codec.mjs';
 
 export class ModbusError extends Error { constructor(code, msg) { super(msg || 'exception ' + code); this.code = code; } }
+/* the register a rejection is about, for the rejected-write log */
+const at = (err, address) => Object.assign(err, { address });
 
 export const TABLES = ['holdingRegister', 'inputRegister', 'coil', 'discreteInput'];
 export const NA = { int16: [0x8000], uint16: [0xFFFF], int32: [0x8000, 0x0000], uint32: [0xFFFF, 0xFFFF], int64: [0x8000, 0, 0, 0], uint64: [0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF], float32: [0xFFC0, 0x0000], float64: [0xFFF8, 0, 0, 0] };
@@ -118,41 +120,69 @@ export class AddressSpace {
     });
   }
 
-  /* writes: every touched value must be a writable tag; a partial write of a multi-word value merges with the current words */
+  /*
+   * Writes are all or none: every register of the request is checked (mapped, writable tag), every touched value
+   * is decoded and checked (a number must be finite), and only then is anything written; a refused request
+   * changes nothing. A write that covers only part of a multi-register value merges with the current words
+   * (units[].partialWrite 'merge', the default) or is refused with 02 ('exception').
+   */
   writeWords(unitId, start, values) {
     const u = this.unit(unitId);
     const map = u.maps.holdingRegister;
     const groups = new Map();
     values.forEach((w, i) => {
       const e = map.get(start + i);
-      if (!e) { throw new ModbusError(2, `unit ${unitId}: holding register ${start + i} is not mapped`); }
+      if (!e) { throw at(new ModbusError(2, `unit ${unitId}: holding register ${start + i} is not mapped`), start + i); }
       const t = this.sim.tag(e.id);
-      if (!t?.writable) { throw new ModbusError(u.cfg.readOnlyWrite === 'exception04' ? 4 : 2, `unit ${unitId}: ${e.id} is read-only`); }
+      if (!t?.writable) { throw at(new ModbusError(u.cfg.readOnlyWrite === 'exception04' ? 4 : 2, `unit ${unitId}: ${e.id} is read-only`), start + i); }
       const key = e.id + ':' + e.idx;
-      if (!groups.has(key)) { groups.set(key, { e, words: this._words(u, e) }); }
-      groups.get(key).words[e.k] = w & 0xFFFF;
+      if (!groups.has(key)) { groups.set(key, { e, words: this._words(u, e), set: new Set(), first: start + i }); }
+      const g = groups.get(key);
+      g.words[e.k] = w & 0xFFFF;
+      g.set.add(e.k);
     });
-    for (const { e, words } of groups.values()) {
+    const plan = [];
+    for (const { e, words, set, first } of groups.values()) {
+      if (u.cfg.partialWrite === 'exception' && set.size < e.w) { throw at(new ModbusError(2, `unit ${unitId}: ${e.id} spans registers ${e.base}..${e.base + e.w - 1}; a write must cover all of them`), first); }
       const v = decode(e.fmt, words, { lowFirst: u.cfg.wordOrder === 'lowFirst', scale: e.scale });
-      this._write(e, v);
+      if (typeof v === 'number' && !Number.isFinite(v) && this.sim.tag(e.id).dataType !== 'bool') { throw at(new ModbusError(3, `unit ${unitId}: ${e.id}: not a finite number`), first); }
+      plan.push([e, v]);
     }
+    this._apply(plan);
   }
 
   writeBits(unitId, start, values) {
     const u = this.unit(unitId);
-    values.forEach((b, i) => {
+    const plan = values.map((b, i) => {
       const e = u.maps.coil.get(start + i);
-      if (!e) { throw new ModbusError(2, `unit ${unitId}: coil ${start + i} is not mapped`); }
-      if (!this.sim.tag(e.id)?.writable) { throw new ModbusError(2, `unit ${unitId}: ${e.id} is read-only`); }
-      this._write(e, !!b);
+      if (!e) { throw at(new ModbusError(2, `unit ${unitId}: coil ${start + i} is not mapped`), start + i); }
+      if (!this.sim.tag(e.id)?.writable) { throw at(new ModbusError(2, `unit ${unitId}: ${e.id} is read-only`), start + i); }
+      return [e, !!b];
     });
+    this._apply(plan);
   }
 
-  _write(e, v) {
-    const t = this.sim.tag(e.id);
-    let value = v;
-    if (e.idx >= 0) { const cur = [...(this.sim.get(e.id).value || [])]; cur[e.idx] = v; value = cur; }
-    if (t.dataType === 'bool' && e.fmt !== 'bit') { value = Array.isArray(value) ? value.map(Boolean) : !!value; }
-    try { this.sim.write(e.id, value, 'client'); } catch (err) { throw new ModbusError(3, err.message); }
+  /* every value of a checked request: array elements merged per tag, then written; if a write still fails,
+     the ones already written are put back, so the request stays all or none */
+  _apply(plan) {
+    const pending = new Map();
+    for (const [e, v] of plan) {
+      const t = this.sim.tag(e.id);
+      let value = v;
+      if (t.dataType === 'bool' && e.fmt !== 'bit') { value = !!value; }
+      if (e.idx >= 0) {
+        const cur = pending.get(e.id) || [...(this.sim.get(e.id).value || [])];
+        cur[e.idx] = value;
+        value = cur;
+      }
+      pending.set(e.id, value);
+    }
+    const done = [];
+    try {
+      for (const [id, value] of pending) { const prev = this.sim.get(id).value; this.sim.write(id, value, 'client'); done.push([id, prev]); }
+    } catch (err) {
+      for (const [id, prev] of done.reverse()) { try { this.sim.write(id, prev, 'model'); } catch { /* best effort */ } }
+      throw new ModbusError(err.status === 403 || err.status === 404 ? 2 : 3, err.message);
+    }
   }
 }

@@ -11,17 +11,21 @@
  *
  *   FC 01 02 03 04 05 06 15 16 23 (units[].functions narrows the list per device), and 43/14 Read Device Identification (units[].identity) when settings.fc43 is on.
  *   Exceptions: 01 illegal function, 02 illegal address (unmapped with units[].unmapped 'exception', read-only
- *   writes), 03 bad quantity / malformed, 04 injected device failure, 0A / 0B gateway path / target.
+ *   writes, a partial write of a multi-register value with units[].partialWrite 'exception'), 03 bad quantity /
+ *   malformed / a value that is not a finite number, 04 injected device failure, 0A / 0B gateway path / target.
  *   Connections: settings.maxConnections; settings.connectionLimit 'refuse' (new ones reset) or 'closeOldest'.
+ *   Multi-register writes are all or none (map.mjs); rejected writes are logged rate-limited (rejects.mjs).
  * Core device faults: powerOff closes the port; commLoss / flap drop connections; latency, protocolError (04).
  */
 import net from 'node:net';
 import { AddressSpace, ModbusError } from '../map.mjs';
+import { RejectLog } from './rejects.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const FC_NAMES = { 1: 'Read Coils', 2: 'Read Discrete Inputs', 3: 'Read Holding Registers', 4: 'Read Input Registers', 5: 'Write Single Coil', 6: 'Write Single Register', 15: 'Write Multiple Coils', 16: 'Write Multiple Registers', 23: 'Read/Write Multiple Registers', 43: 'Read Device Identification' };
 const TABLE = { 1: 'coil', 2: 'discreteInput', 3: 'holdingRegister', 4: 'inputRegister' };
 const LIMITS = { readBits: 2000, readWords: 125, writeBits: 1968, writeWords: 123 };
+const WRITE_FCS = new Set([5, 6, 15, 16, 23]);
 const DEVICE_ID_OBJECTS = ['vendorName', 'productCode', 'revision', 'vendorUrl', 'productName', 'modelName', 'userApplicationName'];
 
 export async function startServer(sim, { port = +(process.env.PROTOCOL_PORT || 502), host = '0.0.0.0' } = {}) {
@@ -29,6 +33,7 @@ export async function startServer(sim, { port = +(process.env.PROTOCOL_PORT || 5
   let server = null;
   const conns = new Map();
   let bus = Promise.resolve();    /* the RS-485 bus behind a gateway: one request at a time */
+  const rejects = new RejectLog(sim);
   const settings = () => sim.cfg.settings || {};
   const rebuild = () => { space = new AddressSpace(sim); };
   sim.on('structure', rebuild);
@@ -87,7 +92,10 @@ export async function startServer(sim, { port = +(process.env.PROTOCOL_PORT || 5
       if (Array.isArray(unit.cfg.functions) && !unit.cfg.functions.includes(fc)) { throw new ModbusError(1, `function ${fc} not supported by ${unit.cfg.model || 'this device'}`); }
       out = reply(unitId, unit, fc, pdu);
     } catch (e) {
-      if (e instanceof ModbusError) { out = excPdu(client, fc, e.code, e.message); }
+      if (e instanceof ModbusError) {
+        if (WRITE_FCS.has(fc)) { rejects.record(`unit ${unitId} FC${fc} ${fc === 5 || fc === 15 ? 'coil' : 'holding register'} ${e.address ?? (pdu.length >= 3 ? pdu.readUInt16BE(fc === 23 ? 5 : 1) : '?')} exception ${e.code.toString(16).padStart(2, '0').toUpperCase()}`, e.message); }
+        out = excPdu(client, fc, e.code, e.message);
+      }
       else { sim.log.add({ dir: 'error', client: client.id, summary: 'internal error: ' + e.message }); out = excPdu(client, fc, 4, e.message); }
     }
     if (s.mode !== 'device') { await onBus(serialMs(pdu.length + 1, out.length + 1)); }
@@ -272,6 +280,7 @@ export async function startServer(sim, { port = +(process.env.PROTOCOL_PORT || 5
   return {
     get port() { return port; },
     get space() { return space; },
-    close: async () => { sim.off('link', onLink); sim.off('structure', rebuild); sim.off('settings', rebuild); await close(); }
+    rejects,
+    close: async () => { sim.off('link', onLink); sim.off('structure', rebuild); sim.off('settings', rebuild); rejects.stop(); await close(); }
   };
 }

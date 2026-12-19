@@ -28,10 +28,20 @@ encodings) and `tools/make-presets.mjs` (the two presets). Hand checks are in [A
 `units[].functions` narrows the list for a unit. Exceptions:
 - `01`: function not offered by the unit, or FC43 with `fc43` off or a MEI type other than 14.
 - `02`: start + quantity past 65535; an unmapped address when `units[].unmapped` is `exception`; a write to an
-  unmapped register; a write to a read-only tag (unless `readOnlyWrite: exception04`).
-- `03`: quantity out of range, byte count or PDU length wrong, a value the tag rejects, FC43 read code other than 1-4.
+  unmapped register; a write to a read-only tag (unless `readOnlyWrite: exception04`); a write that covers only
+  part of a multi-register value when `units[].partialWrite` is `exception`.
+- `03`: quantity out of range, byte count or PDU length wrong, a value the tag rejects (a float that decodes to
+  NaN or infinity), FC43 read code other than 1-4.
 - `04`: `readOnlyWrite: exception04` on a read-only write, the injected `protocolError` fault, or an internal error.
 - `0A` / `0B`: gateway mode only (section 5).
+
+Writes (FC05, 06, 15, 16, 23) are all or none: every register of the request is checked and every value decoded
+and checked before anything is written, so a request answered with an exception changes nothing (with FC23 the
+read is not done either). `units[].partialWrite` decides a write that covers only some registers of a
+multi-register value (one word of a float32, say): `merge` (default) combines the new words with the current
+ones, `exception` refuses the request with 02. Rejected writes are logged rate-limited: the first per unit,
+register and exception code at once in the protocol log and on the console, the rest as one summary line every
+10 s.
 
 FC43 read codes: 1 basic (objects 0-2), 2 regular (0-6), 4 one object (02 if absent). Code 3 (extended) has no
 private objects here, so it is answered at the regular level (Modbus Application Protocol V1.1b3 §6.21). A stream
