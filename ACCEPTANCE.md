@@ -1,7 +1,7 @@
-# modbus-energy acceptance (run on the host, against the compose stack)
+# modbus-energy acceptance (run on the host)
 
-Start: `docker compose -f apps/modbus-energy/docker-compose.yml up -d --build` (from sims/), or the root compose.
-Meters: `localhost:5565` (plant-floor `172.30.0.65:502`), units 1-4. Drive: `localhost:5566` (`172.30.0.66:502`).
+Start: the fuuz-sim app, or `npm start` with the environment in `install/sim.json` (SIMULATOR.md, Run).
+Meters: `localhost:5565`, units 1-4. Drive: `localhost:5566`. The Fuuz gateway (in Docker) uses `host.docker.internal`.
 
 ## 1. Any Modbus client (pymodbus, Modbus Poll, QModMaster)
 - [ ] Unit 2, FC3 @ 29 × 20 → "MCC-3 LINE 3"; @ 89 → 15235; @ 3059 × 2 float ABCD → Line 3 kW.
@@ -12,7 +12,7 @@ Meters: `localhost:5565` (plant-floor `172.30.0.65:502`), units 1-4. Drive: `loc
 - [ ] Drive UI (7066) → Scenarios → "Overcurrent trip": SW bit 3 set, @ 400 (04.01) = 0x2310; reset with 0x04FE, 0x047E, 0x047F.
 
 ## 2. Fuuz gateway (Modbus TCP driver)
-- [ ] One Modbus TCP device per meter (172.30.0.65:502, unit 1-4) and one for the drive (172.30.0.66:502); a
+- [ ] One Modbus TCP device per meter (host.docker.internal:5565, unit 1-4) and one for the drive (host.docker.internal:5566); a
       `modbusValues` subscription on kW (3059 float), kWh (2699 float), status word (50) updates.
 - [ ] Device faults (UI → Faults → Comm loss / Power off): the gateway reports the device down and recovers.
 
