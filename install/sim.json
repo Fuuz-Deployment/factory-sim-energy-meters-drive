@@ -28,7 +28,7 @@
   },
   "fuuz": {
     "package": "Plant Sim Energy (Meters + Drive)",
-    "packageVersion": "1.1.3",
+    "packageVersion": "1.1.5",
     "dashboardRoute": "/simsEnergy/plantSimEnergyDashboard",
     "devices": [
       "simsEnergyMsb1",
